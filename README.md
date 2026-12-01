@@ -54,26 +54,112 @@ src/
 
 ## Prérequis
 
-- **Java JDK** (version 8 ou supérieure)
-- Pas de dépendance externe
+- **Java JDK 8 ou supérieur** installé et accessible dans le PATH
+- Pas de dépendance externe (aucune bibliothèque tierce)
+
+Vérifier l'installation :
+
+```bash
+java -version    # doit afficher "java version 1.8.x" ou supérieur
+javac -version   # doit afficher "javac 1.8.x" ou supérieur
+```
 
 ---
 
 ## Compilation et exécution
 
-Depuis le dossier `src/` :
+### Option 1 — En ligne de commande (terminal / invite de commandes)
+
+> Toutes les commandes ci-dessous se lancent depuis le dossier **`src/`** du projet.
+
+#### Étape 1 : se placer dans le dossier `src/`
 
 ```bash
-# Compiler toutes les sources
-javac sequentiel/Fibonacci.java
-javac schedule/staticSchedule.java schedule/selfSchedule.java schedule/guidedSelfSchedule.java
-javac parallel/CalculFibonacciParallel.java
+# Sous Windows
+cd chemin\vers\Esp_2026_2027_CalculParallel_M2GLSI_SOIR\src
 
-# Lancer le programme parallèle (depuis src/)
-java parallel.CalculFibonacciParallel
+# Sous Linux / macOS
+cd chemin/vers/Esp_2026_2027_CalculParallel_M2GLSI_SOIR/src
 ```
 
-Avec NetBeans : ouvrir le projet, clic droit sur `CalculFibonacciParallel.java` → *Run File*.
+#### Étape 2 : compiler dans l'ordre des dépendances
+
+Les classes du package `schedule` et `sequentiel` doivent être compilées **avant** le package `parallel` car `CalculFibonacciParallel.java` les importe.
+
+```bash
+# 1. Compiler la classe Fibonacci (utilisée par tous)
+javac sequentiel/Fibonacci.java
+
+# 2. Compiler les trois schedulers (utilisés par le programme parallèle)
+javac schedule/staticSchedule.java
+javac schedule/selfSchedule.java
+javac schedule/guidedSelfSchedule.java
+
+# 3. Compiler le programme parallèle principal
+javac -cp . parallel/CalculFibonacciParallel.java
+```
+
+**En une seule commande** (compile tout d'un coup) :
+
+```bash
+javac -cp . sequentiel/Fibonacci.java schedule/staticSchedule.java schedule/selfSchedule.java schedule/guidedSelfSchedule.java parallel/CalculFibonacciParallel.java
+```
+
+#### Étape 3 : exécuter le programme
+
+```bash
+# Toujours depuis le dossier src/
+java -cp . parallel.CalculFibonacciParallel
+```
+
+> **Important** : le flag `-cp .` (classpath = répertoire courant) permet à Java de trouver
+> les packages `sequentiel`, `schedule` et `parallel` dans les sous-dossiers.
+
+#### Résultat attendu dans le terminal
+
+```
+=== Calcul de Fibonacci parallele (4 threads) ===
+
++--------------------------------+----------+-------------+
+|           Strategie            |Temps (ms)|Acceleration |
++--------------------------------+----------+-------------+
+| Sequentiel                     |    12140 | x1,00       |
+| Static Scheduling              |     3687 | x3,29       |
+| Self Scheduling  K=1           |     3988 | x3,04       |
+| Self Scheduling  K=2           |     4592 | x2,64       |
+| Self Scheduling  K=4           |     3401 | x3,57       |
+| Self Scheduling  K=8           |     6291 | x1,93       |
+| Guided Self Scheduling         |     3924 | x3,09       |
++--------------------------------+----------+-------------+
+```
+
+> Les temps varient selon la machine. L'accélération théorique maximale avec 4 threads est ×4.
+
+---
+
+### Option 2 — Avec NetBeans (IDE)
+
+1. Ouvrir NetBeans
+2. `File` → `Open Project` → sélectionner le dossier `Esp_2026_2027_CalculParallel_M2GLSI_SOIR`
+3. NetBeans détecte automatiquement le projet Ant (`build.xml`)
+4. Dans l'explorateur de projets, naviguer jusqu'à `parallel/CalculFibonacciParallel.java`
+5. Clic droit sur le fichier → **Run File** (ou `Shift + F6`)
+6. La sortie s'affiche dans la fenêtre *Output* en bas
+
+Pour compiler sans exécuter : clic droit sur le projet → **Build** (ou `F11`).  
+Les `.class` sont générés dans le dossier `build/classes/`.
+
+---
+
+### Problèmes courants
+
+| Erreur | Cause | Solution |
+|--------|-------|----------|
+| `javac: command not found` | JDK non installé ou absent du PATH | Installer le JDK et l'ajouter au PATH |
+| `error: package schedule does not exist` | Compilation lancée depuis le mauvais dossier | Se placer dans `src/` avant de compiler |
+| `UnsupportedClassVersionError` | `javac` plus récent que `java` | Compiler avec `-source 8 -target 8` ou utiliser le même JDK pour compiler et exécuter |
+| `ClassNotFoundException` | Exécution sans `-cp .` | Lancer avec `java -cp . parallel.CalculFibonacciParallel` |
+| Exécution très longue | Valeurs du tableau trop grandes | Réduire les valeurs du tableau dans `CalculFibonacciParallel.java` (ex: `{35,...,38}`) |
 
 ---
 
