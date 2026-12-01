@@ -19,19 +19,50 @@ import sequentiel.Fibonacci;
 public class CalculFibonacciParallel {
 
     // ----------------------------------------------------------------
-    // Données partagées entre toutes les stratégies
+    // Variables globales partagées entre toutes les stratégies
     // ----------------------------------------------------------------
 
-    // Tableau des valeurs dont on calcule le Fibonacci (fib(38), fib(39), ...)
+    /**
+     * Les valeurs du tableau pour lesquelles on calcule Fibonacci.
+     * Exemple : tableau[0] = 38 → on calcule fib(38).
+     * On utilise 4 répétitions de {38,39,40,41} pour avoir 16 éléments
+     * avec des charges de calcul comparables entre threads.
+     */
     static final int[] tableau = {38, 39, 40, 41, 38, 39, 40, 41,
                                   38, 39, 40, 41, 38, 39, 40, 41};
 
-    static final int size       = tableau.length; // 16 éléments
-    static final int numThreads = 4;              // nombre de threads imposé par le TP
+    /** Nombre total d'éléments à traiter = 16. */
+    static final int size = tableau.length;
 
-    // Objet Fibonacci partagé entre tous les threads.
-    // Sûr car fibonacci() n'utilise que des variables locales (pas d'état partagé).
+    /** Nombre de threads à utiliser — imposé à 4 par l'énoncé du TP. */
+    static final int numThreads = 4;
+
+    /**
+     * Objet qui contient la méthode fibonacci(n).
+     * Il est partagé entre tous les threads car fibonacci() n'utilise
+     * que des variables locales → aucun risque de conflit entre threads.
+     */
     static final Fibonacci fib = new Fibonacci();
+
+    /**
+     * Scheduler utilisé par la stratégie Static Scheduling.
+     * Il est déclaré ici (en dehors des méthodes) pour être accessible
+     * depuis la classe interne TacheStatic.
+     */
+    static staticSchedule schedulerStatic;
+
+    /**
+     * Scheduler utilisé par la stratégie Self Scheduling.
+     * Ses champs internes sont statiques : créer un new selfSchedule(...)
+     * réinitialise automatiquement l'état pour le prochain test.
+     */
+    static selfSchedule schedulerSelf;
+
+    /**
+     * Scheduler utilisé par la stratégie Guided Self Scheduling.
+     * Il est déclaré ici pour être accessible depuis TacheGuided.
+     */
+    static guidedSelfSchedule schedulerGuided;
 
 
     // ================================================================
@@ -42,36 +73,50 @@ public class CalculFibonacciParallel {
     // bloc une seule fois et ne se synchronise plus ensuite.
     // ================================================================
 
-    static staticSchedule schedulerStatic; // scheduler partagé entre les threads
-
+    /**
+     * Lance le calcul en Static Scheduling et retourne le temps d'exécution en ms.
+     *
+     * Les 16 indices sont découpés en 4 blocs fixes avant le départ :
+     *   Thread 1 → indices [0,  3]
+     *   Thread 2 → indices [4,  7]
+     *   Thread 3 → indices [8, 11]
+     *   Thread 4 → indices [12,15]
+     * Chaque thread calcule son bloc sans interagir avec les autres.
+     */
     static long staticScheduling() throws InterruptedException {
 
-        // Découpe les indices en 4 blocs égaux : [0,3] [4,7] [8,11] [12,15]
+        // Initialise le scheduler : découpe [0, size-1] en numThreads blocs égaux
         schedulerStatic = new staticSchedule(0, size - 1, numThreads);
 
-        // Création des tâches et des threads
+        // Crée les tâches (le code à exécuter) et les threads (les exécuteurs)
         TacheStatic[] taches  = new TacheStatic[numThreads];
         Thread[]      threads = new Thread[numThreads];
         for (int i = 0; i < numThreads; i++) taches[i]  = new TacheStatic();
         for (int i = 0; i < numThreads; i++) threads[i] = new Thread(taches[i]);
 
-        // FORK : lancement de tous les threads en parallèle
+        // FORK : démarre tous les threads en même temps — le calcul parallèle commence
         long debut = System.currentTimeMillis();
         for (Thread t : threads) t.start();
 
-        // JOIN : le thread principal attend que tous aient terminé
+        // JOIN : le thread principal bloque ici jusqu'à ce que tous aient terminé
         for (Thread t : threads) t.join();
 
-        return System.currentTimeMillis() - debut;
+        return System.currentTimeMillis() - debut; // temps total mesuré en ms
     }
 
-    // Code exécuté par chaque thread en Static Scheduling
+    /**
+     * Tâche exécutée par chaque thread en Static Scheduling.
+     * Chaque thread appelle loopGetRange() une seule fois pour connaître
+     * son bloc d'indices, puis calcule Fibonacci sur chaque indice du bloc.
+     */
     static class TacheStatic implements Runnable {
         @Override
         public void run() {
+            // 'bloc' contient les indices de début et de fin attribués à ce thread
             staticSchedule.LoopRange bloc;
-            // Le thread demande son bloc au scheduler (synchronized : un seul à la fois)
-            // En static scheduling, chaque thread ne reçoit qu'un seul bloc
+
+            // loopGetRange() est synchronized : un seul thread y entre à la fois
+            // En static scheduling, chaque thread ne reçoit qu'un seul bloc (puis null)
             while ((bloc = schedulerStatic.loopGetRange()) != null) {
                 for (int j = bloc.start; j <= bloc.end; j++) {
                     fib.fibonacci(tableau[j]); // calcul de Fibonacci pour l'élément j
@@ -92,11 +137,18 @@ public class CalculFibonacciParallel {
     // K grand → peu de synchronisations mais risque de déséquilibre
     // ================================================================
 
-    static selfSchedule schedulerSelf; // champs statiques dans selfSchedule
-
+    /**
+     * Lance le calcul en Self Scheduling avec des blocs de taille K,
+     * et retourne le temps d'exécution en ms.
+     *
+     * @param K taille de chaque bloc d'indices distribué à la demande.
+     *          Testé pour K = 1, 2, 4 et 8 dans ce TP.
+     */
     static long selfScheduling(int K) throws InterruptedException {
 
-        // new selfSchedule(...) réinitialise les champs statiques pour ce test
+        // Crée un nouveau scheduler avec le groupSize K.
+        // Comme les champs de selfSchedule sont statiques, cela réinitialise
+        // l'état du scheduler pour ce test (efface les résultats du test précédent).
         schedulerSelf = new selfSchedule(0, size - 1, K);
 
         TacheSelf[] taches  = new TacheSelf[numThreads];
@@ -104,23 +156,28 @@ public class CalculFibonacciParallel {
         for (int i = 0; i < numThreads; i++) taches[i]  = new TacheSelf();
         for (int i = 0; i < numThreads; i++) threads[i] = new Thread(taches[i]);
 
-        // FORK
+        // FORK : tous les threads démarrent et demandent des blocs à la demande
         long debut = System.currentTimeMillis();
         for (Thread t : threads) t.start();
 
-        // JOIN
+        // JOIN : attend que tous les threads aient épuisé les indices disponibles
         for (Thread t : threads) t.join();
 
         return System.currentTimeMillis() - debut;
     }
 
-    // Code exécuté par chaque thread en Self Scheduling
+    /**
+     * Tâche exécutée par chaque thread en Self Scheduling.
+     * Le thread redemande un nouveau bloc de K indices dès qu'il a
+     * terminé le précédent, jusqu'à épuisement de tous les indices.
+     */
     static class TacheSelf implements Runnable {
         @Override
         public void run() {
             selfSchedule.LoopRange bloc;
-            // Le thread redemande un bloc de K indices dès qu'il a terminé le précédent
-            // loopGetRange() retourne null quand il n'y a plus d'indices disponibles
+
+            // Boucle : le thread prend un bloc, le traite, en reprend un autre, etc.
+            // loopGetRange() retourne null quand tous les indices ont été distribués
             while ((bloc = selfSchedule.loopGetRange()) != null) {
                 for (int j = bloc.start; j <= bloc.end; j++) {
                     fib.fibonacci(tableau[j]);
@@ -141,11 +198,16 @@ public class CalculFibonacciParallel {
     // → Petits blocs à la fin  : meilleur équilibre de charge
     // ================================================================
 
-    static guidedSelfSchedule schedulerGuided;
-
+    /**
+     * Lance le calcul en Guided Self Scheduling et retourne le temps en ms.
+     *
+     * Les premiers blocs sont grands (réduit l'overhead de synchronisation),
+     * puis diminuent progressivement pour mieux équilibrer la charge finale.
+     * minSize = 1 : un bloc peut descendre jusqu'à 1 seul élément.
+     */
     static long guidedSelfScheduling() throws InterruptedException {
 
-        // minSize=1 : la taille minimale d'un bloc est 1 élément
+        // 4e argument = minSize : taille minimale d'un bloc (ici 1 élément)
         schedulerGuided = new guidedSelfSchedule(0, size - 1, numThreads, 1);
 
         TacheGuided[] taches  = new TacheGuided[numThreads];
@@ -163,12 +225,17 @@ public class CalculFibonacciParallel {
         return System.currentTimeMillis() - debut;
     }
 
-    // Code exécuté par chaque thread en Guided Self Scheduling
+    /**
+     * Tâche exécutée par chaque thread en Guided Self Scheduling.
+     * Fonctionne comme TacheSelf, mais les blocs reçus sont de plus
+     * en plus petits au fur et à mesure que l'exécution avance.
+     */
     static class TacheGuided implements Runnable {
         @Override
         public void run() {
             guidedSelfSchedule.LoopRange bloc;
-            // Les premiers blocs sont grands, les suivants de plus en plus petits
+
+            // Premiers appels → grands blocs. Derniers appels → blocs de 1 ou 2 éléments.
             while ((bloc = schedulerGuided.loopGetRange()) != null) {
                 for (int j = bloc.start; j <= bloc.end; j++) {
                     fib.fibonacci(tableau[j]);
@@ -179,41 +246,56 @@ public class CalculFibonacciParallel {
 
 
     // ================================================================
-    // MAIN : exécution de toutes les stratégies + tableau comparatif
+    // MAIN : point d'entrée du programme
     // ================================================================
+
+    /**
+     * Exécute d'abord la version séquentielle (référence), puis toutes
+     * les stratégies parallèles, et affiche un tableau comparatif avec
+     * le temps d'exécution et l'accélération obtenue pour chacune.
+     */
     public static void main(String[] args) throws InterruptedException {
 
         System.out.println("=== Calcul de Fibonacci parallèle (" + numThreads + " threads) ===\n");
 
-        // Version séquentielle — sert de référence pour calculer l'accélération
+        // --- Version séquentielle ---
+        // Sert de référence : on mesure son temps pour calculer l'accélération
         long debut = System.currentTimeMillis();
         for (int i = 0; i < size; i++) fib.fibonacci(tableau[i]);
-        long tSeq = System.currentTimeMillis() - debut;
+        long tSeq = System.currentTimeMillis() - debut; // temps séquentiel de référence
 
-        // Exécution de chaque stratégie et mesure du temps
-        long tStatic  = staticScheduling();
-        long tSelfK1  = selfScheduling(1);
-        long tSelfK2  = selfScheduling(2);
-        long tSelfK4  = selfScheduling(4);
-        long tSelfK8  = selfScheduling(8);
-        long tGuided  = guidedSelfScheduling();
+        // --- Versions parallèles ---
+        // Chaque méthode retourne le temps d'exécution en millisecondes
+        long tStatic = staticScheduling();
+        long tSelfK1 = selfScheduling(1);  // K=1 : blocs de 1 élément
+        long tSelfK2 = selfScheduling(2);  // K=2 : blocs de 2 éléments
+        long tSelfK4 = selfScheduling(4);  // K=4 : blocs de 4 éléments
+        long tSelfK8 = selfScheduling(8);  // K=8 : blocs de 8 éléments
+        long tGuided = guidedSelfScheduling();
 
-        // Tableau comparatif
-        // Accélération = Temps séquentiel / Temps parallèle  (idéal théorique = 4,00)
+        // --- Tableau comparatif ---
+        // Accélération = tSeq / tParallele
+        // Valeur idéale théorique avec 4 threads = 4,00
         System.out.println("+--------------------------------+----------+-------------+");
         System.out.println("|           Stratégie            |Temps (ms)|Accélération |");
         System.out.println("+--------------------------------+----------+-------------+");
-        afficherLigne("Séquentiel",              tSeq,    tSeq);
-        afficherLigne("Static Scheduling",       tStatic, tSeq);
-        afficherLigne("Self Scheduling  K=1",    tSelfK1, tSeq);
-        afficherLigne("Self Scheduling  K=2",    tSelfK2, tSeq);
-        afficherLigne("Self Scheduling  K=4",    tSelfK4, tSeq);
-        afficherLigne("Self Scheduling  K=8",    tSelfK8, tSeq);
-        afficherLigne("Guided Self Scheduling",  tGuided, tSeq);
+        afficherLigne("Séquentiel",             tSeq,    tSeq);
+        afficherLigne("Static Scheduling",      tStatic, tSeq);
+        afficherLigne("Self Scheduling  K=1",   tSelfK1, tSeq);
+        afficherLigne("Self Scheduling  K=2",   tSelfK2, tSeq);
+        afficherLigne("Self Scheduling  K=4",   tSelfK4, tSeq);
+        afficherLigne("Self Scheduling  K=8",   tSelfK8, tSeq);
+        afficherLigne("Guided Self Scheduling", tGuided, tSeq);
         System.out.println("+--------------------------------+----------+-------------+");
     }
 
-    // Affiche une ligne du tableau : nom, temps mesuré, et accélération
+    /**
+     * Affiche une ligne du tableau comparatif.
+     *
+     * @param nom   nom de la stratégie à afficher
+     * @param temps temps d'exécution mesuré en millisecondes
+     * @param tSeq  temps séquentiel de référence pour calculer l'accélération
+     */
     static void afficherLigne(String nom, long temps, long tSeq) {
         double acceleration = (temps > 0) ? (double) tSeq / temps : 0.0;
         System.out.printf("| %-30s | %8d | x%-11.2f |%n", nom, temps, acceleration);
